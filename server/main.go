@@ -1,63 +1,88 @@
 package main
 
 import (
-	"bufio"
 	"log"
+	"math/rand"
 	"net"
-	"strings"
 	"time"
 )
 
 const addr = "0.0.0.0:12345"
-
-// Протокол сетевой службы.
 const proto = "tcp4"
 
 func main() {
-	ln, err := net.Listen(proto, addr)
+	// Инициализация генератора случайных чисел
+	rand.Seed(time.Now().UnixNano())
+
+	// Слушаем порт
+	listener, err := net.Listen(proto, addr)
 	if err != nil {
 		log.Fatal(err)
 	}
-	// defer ln.Close()
+	defer listener.Close() // Важно закрыть listener при выходе
+
+	log.Printf("Сервер запущен на %s", addr)
+
 	for {
-		conn, err := ln.Accept()
+		// Принимаем новое соединение
+		conn, err := listener.Accept()
 		if err != nil {
-			// обработать ошибку
-			log.Fatal(err)
+			log.Printf("Ошибка при принятии соединения: %v", err)
+			continue // Продолжаем работать, а не завершаем программу
 		}
+
+		log.Printf("Новое соединение от %s", conn.RemoteAddr())
+
+		// Обрабатываем каждое соединение в отдельной горутине
 		go handleConnection(conn)
 	}
-
 }
 
 func handleConnection(conn net.Conn) {
-	tiker := time.Tick(3 * time.Second)
-	text1 := []string{
+	defer conn.Close() // Важно закрыть соединение при выходе из функции
+
+	// Список Go-поговорок
+	proverbs := []string{
 		"Don't communicate by sharing memory, share memory by communicating.",
 		"Concurrency is not parallelism.",
 		"Channels orchestrate; mutexes serialize.",
 		"The bigger the interface, the weaker the abstraction.",
 		"Make the zero value useful.",
 		"interface{} says nothing.",
-	}
-	for _, t := range text1 {
-		// defer conn.Close()
-		reader := bufio.NewReader(conn)
-		b, err := reader.ReadBytes('\n')
-		if err != nil {
-			log.Println(err)
-			return
-		}
-		// Удаление символов конца строки.
-		msg := strings.TrimSuffix(string(b), "\n")
-		msg = strings.TrimSuffix(msg, "\r")
-		// Если получили "time" - пишем время в соединение.
-		for {
-
-			conn.Write([]byte(t + "\n"))
-			<-tiker
-		}
-
+		"Gofmt's style is no one's favorite, yet gofmt is everyone's favorite.",
+		"A little copying is better than a little dependency.",
+		"Syscall must always be guarded with build tags.",
+		"Cgo must always be guarded with build tags.",
+		"Cgo is not Go.",
+		"With the unsafe package there are no guarantees.",
+		"Clear is better than clever.",
+		"Reflection is never clear.",
+		"Errors are values.",
+		"Don't just check errors, handle them gracefully.",
+		"Design the architecture, name the components, document the details.",
+		"Documentation is for users.",
+		"Don't panic.",
 	}
 
+	// Создаем тикер, который срабатывает каждые 3 секунды
+	ticker := time.NewTicker(3 * time.Second)
+	defer ticker.Stop() // Останавливаем тикер при выходе
+
+	for {
+		select {
+		case <-ticker.C:
+			// Выбираем случайную поговорку
+			randomIndex := rand.Intn(len(proverbs))
+			proverb := proverbs[randomIndex] + "\n"
+
+			// Отправляем поговорку клиенту
+			_, err := conn.Write([]byte(proverb))
+			if err != nil {
+				log.Printf("Ошибка отправки данных клиенту %s: %v", conn.RemoteAddr(), err)
+				return // Выходим из функции при ошибке записи
+			}
+
+			log.Printf("Отправлена поговорка клиенту %s", conn.RemoteAddr())
+		}
+	}
 }
